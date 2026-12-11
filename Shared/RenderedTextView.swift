@@ -103,7 +103,7 @@ struct RenderedTextView: NSViewRepresentable {
     let isTableCell: Bool
 
     func makeNSView(context: Context) -> NSTextView {
-        let view = NSTextView()
+        let view = FittingTextView()
         view.drawsBackground = false
         view.textContainerInset = .zero
         view.textContainer?.lineFragmentPadding = 0
@@ -149,7 +149,13 @@ struct RenderedTextView: NSViewRepresentable {
               let container = nsView.textContainer, let layout = nsView.layoutManager else { return nil }
         container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
         layout.ensureLayout(for: container)
-        return CGSize(width: width, height: ceil(max(layout.usedRect(for: container).height, layout.extraLineFragmentRect.maxY)))
+        let height = ceil(max(layout.usedRect(for: container).height, layout.extraLineFragmentRect.maxY))
+        // SwiftUI probes narrow widths (e.g. inside list HStacks) without necessarily resizing the
+        // view afterwards; restore the container to the real frame so text isn't left wrapped narrow.
+        if nsView.frame.width > 0, nsView.frame.width != width {
+            container.containerSize = NSSize(width: nsView.frame.width, height: .greatestFiniteMagnitude)
+        }
+        return CGSize(width: width, height: height)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -219,6 +225,17 @@ struct RenderedTextView: NSViewRepresentable {
                 return "&#\(scalar.value);"
             }.joined()
         }
+    }
+}
+
+/// Keeps the text container's width in step with the view's frame, since sizeThatFits
+/// may leave it at a probe width.
+final class FittingTextView: NSTextView {
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        guard let container = textContainer, newSize.width > 0,
+              container.containerSize.width != newSize.width else { return }
+        container.containerSize = NSSize(width: newSize.width, height: .greatestFiniteMagnitude)
     }
 }
 
